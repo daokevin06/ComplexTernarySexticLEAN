@@ -1,0 +1,45 @@
+name: Lean
+on: [push, pull_request]
+permissions:
+  contents: read
+concurrency:
+  group: lean-sextic-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v5
+        id: deps
+        with:
+          path: .lake
+          key: mathlib-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          use-github-cache: false
+          use-mathlib-cache: ${{ steps.deps.outputs.cache-hit != 'true' }}
+      - uses: actions/cache/save@v5
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: .lake
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Restore project modules
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake/build
+          key: sextic-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: sextic-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
+      - name: Build and check proof dependencies
+        run: bash scripts/check.sh
+      - name: Save compiled modules for incremental builds
+        if: always() && !cancelled() && github.event_name == 'push'
+        uses: actions/cache/save@v5
+        with:
+          path: .lake/build
+          key: sextic-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ github.sha }}
